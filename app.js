@@ -14,6 +14,7 @@ const allowedOrigins = [
   "http://localhost:3000",
   "http://127.0.0.1:3000",
   "http://ticket-helpdesk.local:3000",
+  "https://ticket-helpdesk-frontend-chi.vercel.app",
   ...(process.env.CLIENT_URL || "")
     .split(",")
     .map((origin) => origin.trim())
