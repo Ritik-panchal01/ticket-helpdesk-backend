@@ -135,44 +135,41 @@ exports.createTicket = async (req, res, next) => {
     const assignedStaffId = await pickNextStaff(client);
 
     const insertQuery = `
-      INSERT INTO tickets (
-        ticket_ref,
-        name,
-        email,
-        phone,
-        customer_name,
-        customer_email,
-        customer_phone,
-        title,
-        description,
-        priority,
-        category,
-        status,
-        created_by,
-        assigned_to,
-        product_name,
-        product_category,
-        product_brand,
-        product_model,
-        serial_number,
-        purchase_date,
-        purchase_price,
-        purchase_source,
-        store_or_website,
-        warranty_status,
-        warranty_expiry,
-        invoice_url,
-        issue_category,
-        problem_start_date,
-        problem_image_url
-      )
-      VALUES (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, 'Open', $12, $13, $14, $15, $16, $17, $18, $19,
-        $20, $21, $22, $23, $24, $25, $26, $27, $28
-      )
-      RETURNING *;
-    `;
+  INSERT INTO tickets (
+    ticket_ref,
+    name,
+    email,
+    phone,
+    customer_name,
+    customer_email,
+    customer_phone,
+    title,
+    description,
+    priority,
+    status,
+    product_name,
+    product_category,
+    product_brand,
+    product_model,
+    serial_number,
+    purchase_date,
+    purchase_price,
+    purchase_source,
+    store_or_website,
+    warranty_status,
+    warranty_expiry,
+    invoice_url,
+    issue_category,
+    problem_start_date,
+    problem_image_url
+  )
+  VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+    'Open', $11, $12, $13, $14, $15, $16, $17, $18, $19,
+    $20, $21, $22, $23, $24, $25
+  )
+  RETURNING *;
+`;
 
     const values = [
       ticketRef,
