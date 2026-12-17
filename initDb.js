@@ -1,49 +1,37 @@
-const { Client } = require("pg");
 const fs = require("fs");
 const path = require("path");
 require("dotenv").config();
+const db = require("./db/db");
 
-async function init() {
-  // Step A: Connect to default postgres DB to create helpdesk_db
-  const defaultClient = new Client({
-    connectionString: "postgres://postgres:Ritik@98080@localhost:5432/postgres",
-  });
-
+const initDatabase = async () => {
   try {
-    await defaultClient.connect();
-    const res = await defaultClient.query(
-      "SELECT 1 FROM pg_database WHERE datname = 'helpdesk_db'",
-    );
-    if (res.rowCount === 0) {
-      await defaultClient.query("CREATE DATABASE helpdesk_db");
-      console.log("Database helpdesk_db created successfully!");
-    } else {
-      console.log("Database helpdesk_db already exists.");
+    const schemaPath = path.join(__dirname, "db", "schema.sql");
+    if (fs.existsSync(schemaPath)) {
+      const schemaSql = fs.readFileSync(schemaPath, "utf8");
+      await db.query(schemaSql);
     }
-  } catch (err) {
-    console.error("Error creating database:", err.message);
-  } finally {
-    await defaultClient.end();
-  }
 
-  // Step B: Connect to helpdesk_db and run schema.sql
-  const dbClient = new Client({
-    connectionString: process.env.DATABASE_URL,
-  });
+    const migratePath = path.join(__dirname, "db", "migrate.sql");
+    if (fs.existsSync(migratePath)) {
+      const migrateSql = fs.readFileSync(migratePath, "utf8");
+      await db.query(migrateSql);
+    }
 
-  try {
-    await dbClient.connect();
-    const schemaSql = fs.readFileSync(
-      path.join(__dirname, "db", "schema.sql"),
-      "utf8",
+    await db.query(`
+      INSERT INTO ticket_assignment_tracker (id, last_staff_id)
+      VALUES (1, NULL)
+      ON CONFLICT (id) DO NOTHING
+    `);
+
+    console.log(
+      "Database schema, migrations, and tracker initialized successfully.",
     );
-    await dbClient.query(schemaSql);
-    console.log("All tables created successfully from schema.sql!");
   } catch (err) {
-    console.error("Error executing schema.sql:", err.message);
+    console.error("Database initialization failed:", err);
+    process.exitCode = 1;
   } finally {
-    await dbClient.end();
+    await db.pool.end();
   }
-}
+};
 
-init();
+initDatabase();
