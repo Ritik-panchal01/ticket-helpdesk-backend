@@ -1,63 +1,93 @@
 const express = require("express");
 const db = require("../db/db");
-const { verifyToken, authorizeRoles } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
 
 const router = express.Router();
 
-router.use(verifyToken, authorizeRoles("admin", "staff"));
-
-router.get("/overview", async (req, res, next) => {
+router.get("/overview", verifyToken, async (req, res, next) => {
   try {
-    const [summaryRes, byPriorityRes, byCategoryRes, byWarrantyRes] =
-      await Promise.all([
-        db.query(`
-          SELECT
-            COUNT(*)::INT AS total_tickets,
-            COUNT(*) FILTER (WHERE COALESCE(status, 'Open') = 'Open')::INT AS open_tickets,
-            COUNT(*) FILTER (WHERE status = 'In Progress')::INT AS in_progress_tickets,
-            COUNT(*) FILTER (WHERE status = 'Resolved')::INT AS resolved_tickets,
-            COUNT(*) FILTER (WHERE status = 'Closed')::INT AS closed_tickets,
-            ROUND(
-              AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600.0)
-              FILTER (WHERE resolved_at IS NOT NULL AND created_at IS NOT NULL)::NUMERIC,
-              1
-            ) AS avg_resolution_hours
-          FROM tickets
-        `),
-        db.query(`
-          SELECT COALESCE(priority, 'Medium') AS priority, COUNT(*)::INT AS count
-          FROM tickets
-          GROUP BY COALESCE(priority, 'Medium')
-          ORDER BY count DESC
-        `),
-        db.query(`
-          SELECT COALESCE(NULLIF(TRIM(product_category), ''), NULLIF(TRIM(category), ''), 'General') AS category,
-                 COUNT(*)::INT AS count
-          FROM tickets
-          GROUP BY 1
-          ORDER BY count DESC
-        `),
-        db.query(`
-          SELECT COALESCE(NULLIF(TRIM(warranty_status), ''), 'Unknown') AS warranty_status,
-                 COUNT(*)::INT AS count
-          FROM tickets
-          GROUP BY 1
-          ORDER BY count DESC
-        `),
-      ]);
+    const [
+      totalsRes,
+      byStatusRes,
+      byPriorityRes,
+      byIssueCategoryRes,
+      byProductCategoryRes,
+      recentRes,
+    ] = await Promise.all([
+      db.query(`
+        SELECT
+          COUNT(*)::int AS total_tickets,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status, '')) = 'open')::int AS open_tickets,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status, '')) = 'in progress')::int AS in_progress_tickets,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status, '')) = 'resolved')::int AS resolved_tickets,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status, '')) = 'closed')::int AS closed_tickets,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status, '')) = 'rejected')::int AS rejected_tickets,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS tickets_last_7_days,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS tickets_last_30_days,
+          COALESCE(SUM(purchase_price), 0)::numeric AS total_purchase_value
+        FROM tickets
+      `),
+      db.query(`
+        SELECT COALESCE(status, 'Open') AS status, COUNT(*)::int AS count
+        FROM tickets
+        GROUP BY COALESCE(status, 'Open')
+        ORDER BY count DESC
+      `),
+      db.query(`
+        SELECT COALESCE(priority, 'Medium') AS priority, COUNT(*)::int AS count
+        FROM tickets
+        GROUP BY COALESCE(priority, 'Medium')
+        ORDER BY count DESC
+      `),
+      db.query(`
+        SELECT COALESCE(issue_category, 'General') AS issue_category, COUNT(*)::int AS count
+        FROM tickets
+        GROUP BY COALESCE(issue_category, 'General')
+        ORDER BY count DESC
+      `),
+      db.query(`
+        SELECT COALESCE(product_category, 'Uncategorized') AS product_category, COUNT(*)::int AS count
+        FROM tickets
+        GROUP BY COALESCE(product_category, 'Uncategorized')
+        ORDER BY count DESC
+      `),
+      db.query(`
+        SELECT
+          id,
+          ticket_ref,
+          title,
+          status,
+          priority,
+          COALESCE(customer_name, name) AS customer_name,
+          COALESCE(customer_email, email) AS customer_email,
+          product_name,
+          created_at
+        FROM tickets
+        ORDER BY created_at DESC NULLS LAST, id DESC
+        LIMIT 10
+      `),
+    ]);
 
-    const customersRes = await db.query(
-      "SELECT COUNT(*)::INT AS total_customers FROM users WHERE role = 'customer'",
-    );
+    const totals = totalsRes.rows[0] || {
+      total_tickets: 0,
+      open_tickets: 0,
+      in_progress_tickets: 0,
+      resolved_tickets: 0,
+      closed_tickets: 0,
+      rejected_tickets: 0,
+      tickets_last_7_days: 0,
+      tickets_last_30_days: 0,
+      total_purchase_value: 0,
+    };
 
     return res.json({
-      summary: {
-        ...summaryRes.rows[0],
-        total_customers: customersRes.rows[0]?.total_customers || 0,
-      },
+      totals,
+      avg_resolution_hours: null,
+      by_status: byStatusRes.rows,
       by_priority: byPriorityRes.rows,
-      by_category: byCategoryRes.rows,
-      by_warranty_status: byWarrantyRes.rows,
+      by_issue_category: byIssueCategoryRes.rows,
+      by_product_category: byProductCategoryRes.rows,
+      recent_tickets: recentRes.rows,
     });
   } catch (error) {
     return next(error);
