@@ -27,9 +27,9 @@ function generateTicketRef() {
   return `TKT-${randomPart}`;
 }
 
-async function safeInsertTicketLog(clientOrDb, ticketId, action, performedBy) {
+async function safeInsertTicketLog(dbPool, ticketId, action, performedBy) {
   try {
-    await clientOrDb.query(
+    await dbPool.query(
       `INSERT INTO ticket_logs (ticket_id, action, performed_by)
        VALUES ($1, $2, $3)`,
       [ticketId, action, performedBy || null],
@@ -167,14 +167,16 @@ exports.createTicket = async (req, res, next) => {
     const { rows } = await client.query(insertQuery, values);
     const createdTicket = rows[0];
 
+    await client.query("COMMIT");
+
+    // Log hamesha COMMIT ke baad aur db pool se:
     await safeInsertTicketLog(
-      client,
+      db,
       createdTicket.id,
       `Ticket created (${createdTicket.ticket_ref})`,
       req.user?.id,
     );
 
-    await client.query("COMMIT");
     return res.status(201).json({ ticket: createdTicket, data: createdTicket });
   } catch (error) {
     try {
@@ -374,14 +376,16 @@ exports.updateTicket = async (req, res, next) => {
 
     const updatedTicket = updateRes.rows[0];
 
+    await client.query("COMMIT");
+
+    // Log hamesha COMMIT ke baad aur db pool se:
     await safeInsertTicketLog(
-      client,
+      db,
       ticketId,
       `Updated status to ${updatedTicket.status}`,
       req.user?.id,
     );
 
-    await client.query("COMMIT");
     return res.json({ ticket: updatedTicket, data: updatedTicket });
   } catch (error) {
     try {
